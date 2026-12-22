@@ -1,0 +1,32 @@
+# 本地凭据与运行数据，绝不提交
+github.txt
+.env
+.memsearch/
+工具签到记录/
+*.log
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# 构建产物
+build/
+dist/
+*.egg-info/
+runtime/node.exe
+
+# 编辑器与临时文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+.ptc-repl-*
+ui/_preview.html

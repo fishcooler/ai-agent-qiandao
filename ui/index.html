@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI 签到助手</title><link rel="stylesheet" href="styles.css"></head>
+<body><div class="app">
+<header class="tbar">
+<div class="brand"><span class="logo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.5 6 11.5 13 4"/></svg></span><span class="tt">AI 签到助手</span><span class="ver" id="version">v1.3.1</span></div>
+  <nav class="top-nav"><button class="on" data-page="overview">总览</button><button data-page="tools">签到</button><button data-page="auto">自动任务</button><button data-page="logs">日志</button></nav>
+  <div class="right"><span class="user" id="username">本机用户</span><span class="avatar" id="avatar">AI</span></div>
+</header>
+<main class="content">
+<section class="page on" id="page-overview">
+  <div class="hero"><div><h1 id="hero-title">正在准备今日签到…</h1><div class="sub"><span class="gd" id="hero-dot"></span><span id="hero-sub">正在发现本机 AI 工具</span></div></div>
+    <div class="hero-actions"><button class="btn ghost" id="refresh-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3"/></svg><span id="refresh-label">刷新状态</span></button><button class="btn dark run-btn" id="run-all"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2 3 9h4l-1 5 6-7H8z"/></svg><span>立即签到全部</span></button></div></div>
+  <div class="bento">
+    <div class="card big"><div class="big-top"><div class="lab">今日进度</div><div class="badge" id="progress-badge">等待状态</div></div>
+      <div class="big-ring"><svg width="220" height="220" viewBox="0 0 220 220"><defs><linearGradient id="ring-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366F1"/><stop offset="1" stop-color="#EC4899"/></linearGradient></defs><circle cx="110" cy="110" r="94" fill="none" stroke="rgba(15,23,42,.06)" stroke-width="14"/><circle id="ring" cx="110" cy="110" r="94" fill="none" stroke="url(#ring-gradient)" stroke-width="14" stroke-linecap="round" stroke-dasharray="590.6" stroke-dashoffset="590.6" transform="rotate(-90 110 110)" style="transition:stroke-dashoffset .6s"/></svg><div class="center"><b class="ratio"><span class="ratio-num" id="good-big">0</span><small class="ratio-den">/<span id="total-big">8</span></small></b><span class="percent" id="percent-label">今日签到完成度 0%</span></div></div>
+      <div class="big-foot"><div class="bf ok"><b id="good-count">0</b><span>成功</span></div><div class="bf warn"><b id="pending-count">0</b><span>待处理</span></div><div class="bf bad"><b id="failed-count">0</b><span>失败</span></div></div></div>
+    <div class="card streak"><div class="chead"><h2>连续签到</h2><span class="more" id="longest">最长 0 天</span></div><div class="val"><span id="streak">0</span><small>天 · 每一天都算数</small></div><div class="days" id="week-days"></div><div class="goal"><span id="goal-label">完成今日签到，开始连续记录</span><div class="track"><i id="goal-track"></i></div></div></div>
+    <div class="card sched"><div class="chead"><h2>下次自动</h2><span class="more" id="auto-state">自动</span></div><div class="next" id="next-time">--:--</div><div class="cap" id="next-caption">每日定时巡检</div><div class="slots"><div class="slot off" id="time-slot">--:--</div></div><div class="autos"><div class="au"><b>后台自动巡检</b><span id="auto-enabled-label">读取中</span></div><div class="au"><b>失败重试</b><span id="retry-label">读取中</span></div><div class="au"><b>本机数据存储</b><span>不上传凭据</span></div></div></div>
+    <div class="card tools-strip"><div class="chead"><h2>签到工具</h2><button class="link-btn" data-go="tools" id="tools-summary">8 个工具 · 查看全部 →</button></div><div class="tools-grid" id="overview-tools"></div></div>
+  </div>
+</section>
+<section class="page" id="page-tools"><div class="section-head"><div><h1>签到工具</h1><p>查看登录状态、今日结果与单平台操作</p></div><button class="btn dark run-btn" data-run-all>立即签到全部</button></div><div class="tools-page-grid" id="all-tools"></div></section>
+<section class="page" id="page-auto"><div class="section-head"><div><h1>自动任务</h1><p>设定一次，让签到在后台安静完成</p></div></div>
+  <div class="settings-grid"><div class="card"><div class="chead"><h2>任务设置</h2><span class="more">自动保存到本机</span></div>
+    <div class="setting-row"><div><h3>每日自动签到</h3><p>到达时间后执行；错过时间时当天补跑</p></div><button class="switch" id="set-auto"><i></i></button></div>
+    <div class="setting-row"><div><h3>执行时间</h3><p>使用本机时间，每天一次</p></div><input class="time-input" id="set-time" type="time" value="10:00"></div>
+    <div class="setting-row"><div><h3>失败后重试</h3><p id="retry-description">首次失败后 40 分钟再试一次</p></div><button class="switch" id="set-retry"><i></i></button></div>
+    <div class="setting-row"><div><h3>开机自动启动</h3><p>登录 Windows 后在后台待命</p></div><button class="switch" id="set-startup"><i></i></button></div>
+    <div class="setting-actions"><button class="btn dark" id="save-auto">保存自动任务</button></div></div>
+    <div class="card"><div class="chead"><h2>后台保障</h2></div><div class="info-list"><div class="info-item"><b>关闭窗口 ≠ 退出</b>关闭后留在系统托盘，右键托盘图标可真正退出。</div><div class="info-item"><b>签到串行执行</b>避免多个任务同时读写状态；重复点击不会启动第二轮。</div><div class="info-item"><b>凭据留在本机</b>助手只复用原客户端登录数据，不上传账号或令牌。</div><div class="info-item"><b>需要人工处理时通知你</b>遇到登录失效或平台流程变化，请打开客户端处理后再签到。</div></div></div></div>
+</section>
+<section class="page" id="page-logs"><div class="section-head"><div><h1>运行日志</h1><p id="log-path">每一次执行都有迹可循</p></div><div class="log-tools"><button class="btn ghost small" id="reload-logs">刷新日志</button><button class="btn dark small" id="open-logs">打开日志目录</button></div></div><div class="card log-card"><div class="log-list" id="log-list"><div class="log-empty">暂无今日日志</div></div></div></section>
+</main></div>
+<div class="toast" id="toast"></div>
+<div class="modal-mask hidden" id="tool-modal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div class="ic" id="modal-icon"></div><h2 id="modal-title">工具详情</h2><button class="modal-close" id="modal-close" aria-label="关闭">×</button></div><dl class="detail" id="modal-detail"></dl><div class="modal-actions"><button class="btn ghost small" id="modal-open">打开客户端</button><button class="btn dark small" id="modal-run">立即签到此工具</button></div></div></div>
+<script src="app.js"></script></body></html>

@@ -1,0 +1,122 @@
+{
+  "_comment": "enabled=true 的平台会被 checkin.py 依次执行；凭据全部来自各平台本机客户端的登录态，本文件不含任何账号信息。",
+  "platforms": {
+    "workbuddy": {
+      "enabled": true,
+      "runner": "python",
+      "dir": "vendor/workbuddy-auto-signin-1.8.9",
+      "script": "signin.py",
+      "args": [
+        "auto"
+      ],
+      "env": {
+        "WORKBUDDY_EXE": "glob:%LOCALAPPDATA%/Programs/WorkBuddy/versions/*/WorkBuddy-app.exe"
+      },
+      "timeout": 540,
+      "note": "腾讯 WorkBuddy/CodeBuddy：签到 + 成长中心；v1.8.9 原生支持 5.13+（自动解析 versions 真身 exe 与 ~/.workbuddy/auth 新凭据路径）",
+      "wake": true
+    },
+    "dumate": {
+      "enabled": true,
+      "runner": "node",
+      "dir": ".",
+      "script": "adapters/daily-checkin.local.js",
+      "args": [
+        "--once",
+        "--only=dumate"
+      ],
+      "env": {
+        "CHECKIN_BASE_DIR": "logs/daily-auto-checkin"
+      },
+      "timeout": 300,
+      "note": "百度搭子 DuMate：每日 500 积分；读 %APPDATA%\\qianfan-desktop-app 加密 Cookie",
+      "wake": true
+    },
+    "trae": {
+      "enabled": true,
+      "runner": "node",
+      "dir": ".",
+      "script": "adapters/daily-checkin.local.js",
+      "args": [
+        "--once",
+        "--only=trae"
+      ],
+      "env": {
+        "CHECKIN_BASE_DIR": "logs/daily-auto-checkin",
+        "TRAE_ALLOW_REFRESH": "0"
+      },
+      "timeout": 300,
+      "note": "字节 Trae CN：每日 200 积分；读 %APPDATA%\\Trae CN\\User\\globalStorage\\storage.json（续期默认关闭，只读）",
+      "wake": true
+    },
+    "codearts": {
+      "enabled": true,
+      "runner": "python",
+      "dir": ".",
+      "script": "codearts_signin.py",
+      "args": [
+        "auto"
+      ],
+      "timeout": 300,
+      "note": "华为云码道 CodeArts Agent：每日签到 100~200 积分；读 %APPDATA%\\codearts-agent 的 safeStorage 会话，AK/SK 签名调用 /v1/ops/*",
+      "wake": true
+    },
+    "loomy": {
+      "enabled": true,
+      "runner": "python",
+      "dir": ".",
+      "script": "loomy_signin.py",
+      "args": [
+        "auto"
+      ],
+      "timeout": 300,
+      "note": "讯飞 Loomy：每日 5000 积分；读 %APPDATA%/Loomy/Local Storage/leveldb 会话，Bearer 调 loomy.xunfei.cn workspace 端点",
+      "wake": true
+    },
+    "doubao": {
+      "enabled": true,
+      "runner": "python",
+      "dir": ".",
+      "script": "doubao_signin.py",
+      "args": [
+        "auto"
+      ],
+      "timeout": 300,
+      "note": "豆包桌面：每日 400 积分；读 %LOCALAPPDATA%/Doubao/User Data 的 Chromium cookie（DPAPI+AES-GCM 内存解密），调官方 campaign 接口",
+      "wake": true
+    },
+    "officeace": {
+      "enabled": true,
+      "runner": "python",
+      "dir": ".",
+      "script": "officeace_signin.py",
+      "args": [
+        "auto"
+      ],
+      "timeout": 300,
+      "note": "华为 OfficeAce：每日积分；读 ~/.office-claw/secure-config-nodejs（DPAPI+sha256+AES-GCM 内存解密），V11 签名调订阅面 bonus/claim；refresh_token 一次性不代续期，过期唤醒客户端",
+      "wake": true
+    },
+    "teleagent": {
+      "enabled": true,
+      "runner": "python",
+      "dir": ".",
+      "script": "teleagent_signin.py",
+      "args": [
+        "auto"
+      ],
+      "timeout": 300,
+      "note": "电信 TeleAgent（TeleAI 星辰）：每日登录 100 积分；读 %USERPROFILE%\\.local\\share\\TeleAgent 的 users\\*\\app-auth\\token.json（safeStorage v10+AES-256-GCM），x-token 调 /superCowork/sapi/user/portal/companyStore/checkTask?type=daily_login；token 7 天滚动，过期唤醒客户端",
+      "wake": true
+    },
+    "atomcode": {
+      "enabled": false,
+      "runner": "python",
+      "dir": ".",
+      "script": "",
+      "args": [],
+      "timeout": 300,
+      "note": "AtomCode：无每日签到机制（是 30 天免费 CodingPlan 激活，需手动 /codingplan），不适用"
+    }
+  }
+}
