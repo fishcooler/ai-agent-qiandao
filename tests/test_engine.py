@@ -130,6 +130,24 @@ class EngineTests(unittest.TestCase):
             self.instance.run_checkin(["workbuddy", "unknown"], "manual")
         run.assert_not_called()
 
+    def test_risk_block_is_skipped_and_schedules_no_retry(self):
+        self.instance.tools = {"doubao": {"available": True, "auto_enabled": True}}
+        self.instance.state["auto"] = {}
+
+        def fake_run(_name, _spec):
+            return {"platform": "doubao", "result": "RISK_BLOCKED", "report": "官方临时风控",
+                    "seconds": 0.1, "needs_attention": False}
+
+        with mock.patch.object(engine.checkin, "run_platform", side_effect=fake_run), \
+                mock.patch.object(engine.checkin, "run_with_wake",
+                                  side_effect=lambda _name, _spec, row, _lines: row), \
+                mock.patch.object(engine.checkin, "write_log"):
+            ok = self.instance.run_checkin(["doubao"], "auto")
+        self.assertTrue(ok)
+        self.assertEqual(self.instance.state["tools"]["doubao"]["result"], "RISK_BLOCKED")
+        self.assertEqual(self.instance.state["auto"]["retry_at"], 0)
+        self.assertEqual(engine.result_text("RISK_BLOCKED"), "临时风控")
+
 
 if __name__ == "__main__":
     unittest.main()

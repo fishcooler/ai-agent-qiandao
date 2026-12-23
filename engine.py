@@ -143,6 +143,8 @@ def result_text(result: str) -> str:
     if result in PENDING_RESULTS:
         return "需要登录"
     if result in SKIPPED_RESULTS:
+        if result == "RISK_BLOCKED":
+            return "临时风控"
         if result == "SKIPPED":
             return "暂时跳过"
         return "活动不可用"
@@ -381,7 +383,8 @@ class CheckinEngine:
                     tag = ""
                 elif result in SKIPPED_RESULTS:
                     summary["skipped"] += 1
-                    tag = "  ← 活动不可用"
+                    tag = ("  ← 平台临时风控，待官方恢复" if result == "RISK_BLOCKED"
+                           else "  ← 活动不可用")
                 else:
                     summary["failed"] += 1
                     tag = "  ← 失败"

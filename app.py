@@ -42,10 +42,10 @@ import pystray
 
 from engine import APP_NAME, DATA_DIR, LOG_DIR, ROOT, STATE_FILE, TOOL_INFO, CheckinEngine, result_text
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 GOOD = {"CLAIMED", "OK", "ALREADY", "DRY_RUN"}
 PENDING = {"AUTH_REJECTED", "AUTH_ERROR", "NO_AUTH"}
-SKIPPED = {"INACTIVE", "NO_ACTIVITY", "SKIPPED"}
+SKIPPED = {"INACTIVE", "NO_ACTIVITY", "SKIPPED", "RISK_BLOCKED"}
 _ICON_CACHE: dict[str, tuple[int, str]] = {}
 _ICON_LOCK = threading.Lock()
 LOG_DIR.mkdir(parents=True, exist_ok=True)

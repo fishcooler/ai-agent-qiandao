@@ -11,6 +11,7 @@ AES-256-GCM key）在内存中解 cookie，拼请求头调官方域名 www.douba
 用法：
   python doubao_signin.py doctor   # 只验证 cookie 解密与登录态，不发签到请求
   python doubao_signin.py auto     # 未签则签，已签返回 ALREADY
+风控：活动接口返回 710010702 时记为 RISK_BLOCKED（今日跳过），不当作本地故障、不重试。
 退出码：0 正常（含待登录提示）；1 异常。
 """
 import base64
@@ -36,7 +37,9 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) DoubaoDesktop/2.32.6 Chrome/147.0.7727.149 Safari/537.36")
 GROUP = "pc_incentive_task_mvp_v3"
 CODE_LOGOUT = 710012001  # 登录已过期
-CODE_NO_ACTIVITY = 710010702  # 无活动
+CODE_RISK_BLOCKED = 710010702  # 豆包活动官方风控（额度活动也会返回此码，不能当作无活动）
+RISK_REPORT = ("豆包活动接口返回 710010702（官方临时风控），今日暂未签到；"
+               "请隔几小时或明天再试，反复点击可能延长限制")
 
 COMMON_QUERY = {
     "version_code": "20800",
@@ -66,6 +69,15 @@ def emit(payload):
 
 class AuthError(Exception):
     pass
+
+
+class RiskBlocked(Exception):
+    pass
+
+
+def emit_risk():
+    emit({"result": "RISK_BLOCKED", "report": RISK_REPORT, "needs_attention": False})
+    return 0
 
 
 class DoubaoSignin:
@@ -225,6 +237,8 @@ class DoubaoSignin:
         code = body.get("code")
         if code == CODE_LOGOUT:
             raise AuthError("登录已过期")
+        if code == CODE_RISK_BLOCKED:
+            raise RiskBlocked("detail")
         if code != 0:
             raise RuntimeError("detail code=%s msg=%s" % (code, str(body.get("msg"))[:80]))
         data = body.get("data") or {}
@@ -251,7 +265,10 @@ class DoubaoSignin:
 
     def auto(self):
         cookie, n = self.load_cookie()
-        sign = self._detail(cookie)
+        try:
+            sign = self._detail(cookie)
+        except RiskBlocked:
+            return emit_risk()
         total = (sign.get("reward") or {}).get("reward_amount")
         if sign.get("checked_in_today"):
             emit({"result": "ALREADY",
@@ -264,6 +281,8 @@ class DoubaoSignin:
         code = body.get("code")
         if code == CODE_LOGOUT:
             raise AuthError("登录已过期")
+        if code == CODE_RISK_BLOCKED:
+            return emit_risk()
         if code != 0:
             raise RuntimeError("checkin code=%s msg=%s" % (code, str(body.get("msg"))[:80]))
         data = body.get("data") or {}
@@ -294,6 +313,8 @@ def main():
             return s.auto()
         print("未知命令:", cmd)
         return 1
+    except RiskBlocked:
+        return emit_risk()
     except AuthError as e:
         print("待登录/鉴权失败:", e)
         emit({"result": "AUTH_REJECTED", "report": "豆包待登录：%s" % e,

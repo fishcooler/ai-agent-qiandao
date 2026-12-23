@@ -151,9 +151,9 @@ def run_platform(name, spec):
 # 不让它把计划任务每天标成红色（否则真正故障会被噪音淹没）。
 PENDING_RESULTS = {"AUTH_REJECTED", "AUTH_ERROR", "NO_AUTH"}
 
-# 活动资格不适用（如 Qoder 2026-11-19 起免费体验版被排除出每日 100 Credits）：
-# 不是故障、不用唤醒、也不算失败——用户打开客户端也无法改变，只能等官方调整。
-SKIPPED_RESULTS = {"INACTIVE", "NO_ACTIVITY", "SKIPPED"}
+# 不是本地故障、不用唤醒、也不算失败：活动资格不适用（如 Qoder 免费体验版被排除），
+# 或被平台临时风控/暂缓（RISK_BLOCKED，例如豆包 710010702）——只能等官方恢复。
+SKIPPED_RESULTS = {"INACTIVE", "NO_ACTIVITY", "SKIPPED", "RISK_BLOCKED"}
 
 # 这些结果说明「本机登录态」有问题，值得临时唤醒客户端让它自己续期后重试一次
 WAKE_TRIGGERS = {"AUTH_REJECTED", "AUTH_ERROR", "NO_AUTH"}
@@ -225,7 +225,9 @@ def main():
         elif row["result"] in GOOD_RESULTS:
             ok += 1
         elif row["result"] in SKIPPED_RESULTS:
-            tag, skipped = "  ← 活动资格不适用，跳过", skipped + 1
+            tag = ("  ← 平台临时风控，待官方恢复" if row["result"] == "RISK_BLOCKED"
+                   else "  ← 活动资格不适用，跳过")
+            skipped += 1
         else:
             failed += 1
             rc = 1

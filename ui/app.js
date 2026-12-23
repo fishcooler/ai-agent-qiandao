@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const MARKS = {workbuddy:"W",dumate:"D",trae:"T",codearts:"C",loomy:"L",doubao:"豆",officeace:"O",teleagent:"电"};
 const COLORS = {workbuddy:"linear-gradient(135deg,#2B7FFF,#1554D1)",dumate:"linear-gradient(135deg,#2A6CFF,#0033CC)",trae:"linear-gradient(135deg,#334155,#0F172A)",codearts:"linear-gradient(135deg,#E60012,#C4000F)",loomy:"linear-gradient(135deg,#3D6BFF,#6D28D9)",doubao:"linear-gradient(135deg,#4D6DFF,#7A5CFF)",officeace:"linear-gradient(135deg,#1F7A4D,#0F5A34)",teleagent:"linear-gradient(135deg,#0891B2,#0E7490)"};
 const GOOD = new Set(["CLAIMED","OK","ALREADY","DRY_RUN"]);
-const PENDING = new Set(["AUTH_REJECTED","AUTH_ERROR","NO_AUTH","INACTIVE","NO_ACTIVITY","SKIPPED"]);
+const PENDING = new Set(["AUTH_REJECTED","AUTH_ERROR","NO_AUTH","INACTIVE","NO_ACTIVITY","SKIPPED","RISK_BLOCKED"]);
 let state = null, currentTool = null, toastTimer = null, logTimer = null;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const checkIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 8.5 6 11.5 13 4"/></svg>';
