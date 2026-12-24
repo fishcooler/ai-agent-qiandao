@@ -1,8 +1,14 @@
 # AI 签到助手
 
-一个面向普通用户的 Windows 桌面签到工具，支持腾讯 WorkBuddy、百度搭子 DuMate、字节 Trae CN、华为 CodeArts Agent、讯飞 Loomy、豆包桌面、华为 OfficeAce 果办和电信 TeleAgent。
+一个面向普通用户的 Windows 桌面签到工具，支持腾讯 WorkBuddy、百度搭子 DuMate、字节 Trae CN、华为 CodeArts Agent、讯飞 Loomy、豆包桌面、华为 OfficeAce 果办、电信 TeleAgent、商汤小浣熊、SCNet 计算服务和 AutoClaw。
 
-当前版本：1.3.3。该版本集中修正签到结果的统计与展示：
+当前版本：1.3.4。在 1.3.3 修正统计与展示的基础上，新接入三个平台：
+
+- 商汤小浣熊：读取本机桌面客户端登录态，调用官方每日积分领取接口，每日 300 积分。
+- SCNet 计算服务：解密客户端本地会话，先查询活动领取状态再领取，每日 3000 万 Tokens（7 天有效，不计入积分合计）。
+- AutoClaw：读取客户端启动自动签到日志确认结果；未命中时启动客户端并轮询，只有服务端领取证据才判定成功。
+
+1.3.3 的修正保留：
 
 - DuMate 按官方客户端补齐设备指纹、版本与 `riskContext` 请求体，修复 `410105` 非法客户端；账号异常 `410207` 单独提示，不再与本地故障混淆。
 - CodeArts 的 `claim` 成功即视为签到成功，`confirm` 失败不再把成功结果推翻成红色失败，也不会重复领取。

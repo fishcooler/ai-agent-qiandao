@@ -55,14 +55,16 @@ class UiTests(unittest.TestCase):
             data = self.window.dashboard()
         finally:
             desktop._completed_days, desktop._weekly_rate = original_days, original_rate
-        self.assertEqual(len(data["tools"]), 8)
-        self.assertEqual(data["good"], 8)
+        self.assertEqual(len(data["tools"]), len(TOOL_INFO))
+        self.assertEqual(data["good"], len(TOOL_INFO))
         self.assertEqual(data["pending"], 0)
         self.assertEqual(data["failed"], 0)
         self.assertEqual(data["percent"], 100)
-        self.assertEqual(data["reward"], 6150)
+        self.assertEqual(data["reward"], sum(info["daily_points"] for info in TOOL_INFO.values()))
         self.assertEqual(data["settings"]["time"], "10:00")
-        self.assertNotIn("token", str(data).lower())
+        # 奖励文案里允许出现 “Tokens”，但任何真实凭据/令牌都不能进入 dashboard。
+        self.assertNotIn("bearer", str(data).lower())
+        self.assertNotIn("access_token", str(data).lower())
         html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
         for page in ("overview", "tools", "auto", "logs"):
             self.assertIn(f'id="page-{page}"', html)
@@ -117,8 +119,8 @@ class UiTests(unittest.TestCase):
         tele = next(tool for tool in data["tools"] if tool["name"] == "teleagent")
         self.assertFalse(tele["available"])
         self.assertEqual(tele["display"], "未安装")
-        self.assertEqual(data["total"], 7)
-        self.assertEqual(data["good"], 7)
+        self.assertEqual(data["total"], len(TOOL_INFO) - 1)
+        self.assertEqual(data["good"], len(TOOL_INFO) - 1)
         self.assertEqual(data["unavailable"], 1)
 
     def test_desktop_icon_extracts_png_from_real_exe(self):

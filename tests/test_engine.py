@@ -21,7 +21,7 @@ from engine import CheckinEngine
 
 
 class CoreTests(unittest.TestCase):
-    def test_exactly_eight_enabled_platforms_and_scripts_exist(self):
+    def test_all_enabled_platforms_and_scripts_exist(self):
         config = engine.checkin.load_config()
         enabled = {name for name, spec in config["platforms"].items() if spec.get("enabled")}
         self.assertEqual(enabled, set(engine.TOOL_INFO))
@@ -80,7 +80,10 @@ class EngineTests(unittest.TestCase):
         self.assertIn("非会员", engine.TOOL_INFO["trae"]["reward"])
         self.assertEqual(engine.TOOL_INFO["codearts"]["daily_points"], 50)
         self.assertEqual(engine.TOOL_INFO["doubao"]["daily_points"], 200)
-        self.assertEqual(sum(item["daily_points"] for item in engine.TOOL_INFO.values()), 6150)
+        self.assertEqual(engine.TOOL_INFO["raccoon"]["daily_points"], 300)
+        self.assertEqual(engine.TOOL_INFO["scnet"]["daily_points"], 0)
+        self.assertEqual(engine.TOOL_INFO["autoclaw"]["daily_points"], 0)
+        self.assertEqual(sum(item["daily_points"] for item in engine.TOOL_INFO.values()), 6450)
 
     def test_explicit_unavailable_tool_is_not_run(self):
         self.instance.tools = {"teleagent": {"available": False}}

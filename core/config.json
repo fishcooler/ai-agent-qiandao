@@ -109,6 +109,54 @@
       "note": "电信 TeleAgent（TeleAI 星辰）：每日登录 100 积分；必须检测到 TeleAgent.exe 才启用，卸载后即使 token 残留也不计入；读 %USERPROFILE%\\.local\\share\\TeleAgent 的 users\\*\\app-auth\\token.json（safeStorage v10+AES-256-GCM），x-token 调 /superCowork/sapi/user/portal/companyStore/checkTask?type=daily_login",
       "wake": true
     },
+    "raccoon": {
+      "enabled": true,
+      "runner": "node",
+      "dir": ".",
+      "script": "adapters/daily-checkin.local.js",
+      "args": [
+        "--once",
+        "--only=raccoon"
+      ],
+      "env": {
+        "CHECKIN_BASE_DIR": "logs/daily-auto-checkin"
+      },
+      "timeout": 120,
+      "note": "商汤小浣熊：每日 300 积分；读 ~/.office-raccoon/agent/config/auth.json 的 Bearer，调 xiaohuanxiong.com desktop points/grant（granted=false 表示今日已领）",
+      "wake": false
+    },
+    "scnet": {
+      "enabled": true,
+      "runner": "node",
+      "dir": ".",
+      "script": "adapters/daily-checkin.local.js",
+      "args": [
+        "--once",
+        "--only=scnet"
+      ],
+      "env": {
+        "CHECKIN_BASE_DIR": "logs/daily-auto-checkin"
+      },
+      "timeout": 120,
+      "note": "SCNet 计算服务：每日 3000 万 Tokens（不计入积分合计）；解密 %APPDATA%/scnet-client/config.json 的 Electron safeStorage 会话，先查 activity redeem-status 再 claim-and-redeem",
+      "wake": false
+    },
+    "autoclaw": {
+      "enabled": true,
+      "runner": "node",
+      "dir": ".",
+      "script": "adapters/daily-checkin.local.js",
+      "args": [
+        "--once",
+        "--only=autoclaw"
+      ],
+      "env": {
+        "CHECKIN_BASE_DIR": "logs/daily-auto-checkin"
+      },
+      "timeout": 180,
+      "note": "AutoClaw：启动客户端时自动签到；读 %APPDATA%/AutoClaw-official/logs 的 claim_settled 日志确认，未命中则启动客户端并轮询，绝不无证据误报成功",
+      "wake": false
+    },
     "atomcode": {
       "enabled": false,
       "runner": "python",

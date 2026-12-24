@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
+const { spawn } = require('child_process');
 
 // ---------------- CLI / 环境解析 ----------------
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -760,11 +761,275 @@ async function checkinTrae() {
   return credits !== '?' ? `签到成功，积分 +${credits}` : '签到成功';
 }
 
+// ---------------- AutoClaw ----------------
+const AUTOCLAW_EXE = path.join(LOCALAPPDATA, 'Programs', 'AutoClaw2', 'AutoClaw2.exe');
+
+function autoClawLogFile() {
+  return path.join(APPDATA, 'AutoClaw-official', 'logs', `zwork-main-${todayStr()}.log`);
+}
+
+function readLogTail(file, maxBytes = 2 * 1024 * 1024) {
+  try {
+    const stat = fs.statSync(file);
+    const start = Math.max(0, stat.size - maxBytes);
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(stat.size - start);
+      fs.readSync(fd, buf, 0, buf.length, start);
+      return buf.toString('utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return '';
+  }
+}
+
+// AutoClaw 把签到结果写成结构化日志；只认服务端真正返回的 claim 成功证据。
+function autoClawEvidence() {
+  const text = readLogTail(autoClawLogFile());
+  let settled = null;
+  let claimed = null;
+  let failure = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.includes('zwork.checkin.')) continue;
+    if (line.includes('claim_settled') && /"outcome":"success"/.test(line)) settled = line;
+    else if (line.includes('claim_settled') && /"outcome":"(?:failed|error)"/.test(line)) failure = line;
+    if (line.includes('claim_claimed') && /"claimResult":"success"/.test(line)) claimed = line;
+  }
+  return { settled, claimed, failure };
+}
+
+async function checkinAutoClaw() {
+  const before = autoClawEvidence();
+  if (before.settled || before.claimed) {
+    return '今日已自动签到（客户端日志确认领取成功）';
+  }
+  if (before.failure) {
+    throw new Error('AutoClaw 客户端签到失败，请打开客户端查看签到卡片');
+  }
+  if (DRY_RUN) return '尚未检测到今日签到记录（dry-run，未启动客户端）';
+  if (!fs.existsSync(AUTOCLAW_EXE)) {
+    const err = new Error('未找到 AutoClaw.exe，请确认客户端已安装');
+    err.result = 'NO_AUTH';
+    throw err;
+  }
+
+  try {
+    const child = spawn(AUTOCLAW_EXE, [], { detached: true, stdio: 'ignore', windowsHide: false });
+    child.on('error', () => {});
+    child.unref();
+  } catch (err) {
+    throw new Error(`启动 AutoClaw 失败：${err.message}`);
+  }
+
+  // 客户端启动后会异步请求签到卡片并自动领取；给慢机器留足 90 秒。
+  const deadline = Date.now() + 90000;
+  while (Date.now() < deadline) {
+    await sleep(5000);
+    const evidence = autoClawEvidence();
+    if (evidence.settled || evidence.claimed) {
+      return '已启动 AutoClaw 并完成自动签到（客户端日志确认）';
+    }
+    if (evidence.failure) {
+      throw new Error('AutoClaw 客户端签到失败，请打开客户端查看签到卡片');
+    }
+  }
+  const err = new Error('AutoClaw 已启动，但 90 秒内未确认签到成功；请查看客户端是否已登录');
+  err.result = 'AUTH_ERROR';
+  throw err;
+}
+
+// ---------------- 商汤小浣熊 ----------------
+async function checkinRaccoon() {
+  const authFile = path.join(HOME, '.office-raccoon', 'agent', 'config', 'auth.json');
+  let session;
+  try {
+    session = JSON.parse(fs.readFileSync(authFile, 'utf8'));
+  } catch {
+    const err = new Error('未找到小浣熊登录态，请打开客户端登录一次');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+  const token = session.access_token || session.accessToken;
+  if (!token) {
+    const err = new Error('小浣熊登录态为空，请打开客户端重新登录');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+
+  const res = await httpJson('https://xiaohuanxiong.com/api/web/desktop/v1/login/points/grant', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      'x-client-platform': 'desktop',
+      'x-client-version': 'v1.3.7',
+    },
+    body: {},
+    timeoutMs: 30000,
+  });
+  if (res.status === 401 || res.status === 403) {
+    const err = new Error('小浣熊登录态已失效，请打开客户端重新登录');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+  if (res.status !== 200 || !res.data || typeof res.data !== 'object') {
+    throw new Error(`小浣熊接口响应异常：HTTP ${res.status}`);
+  }
+  if (res.data.code !== 0) {
+    const msg = res.data.message || res.data.msg || res.data.biz_code || '';
+    if (/登录|token|auth/i.test(String(msg))) {
+      const err = new Error(`小浣熊登录态失效：${msg}`);
+      err.result = 'AUTH_REJECTED';
+      throw err;
+    }
+    throw new Error(`小浣熊签到失败：code=${res.data.code}${msg ? `，${msg}` : ''}`);
+  }
+  const granted = res.data.data && res.data.data.granted;
+  if (granted === false) return '今日已签到，300 积分已领取（服务端确认）';
+  return '签到成功，积分 +300';
+}
+
+// ---------------- SCNet 计算服务 ----------------
+function scnetCookieHeader(cookies) {
+  if (!cookies) return '';
+  if (typeof cookies === 'string') return cookies;
+  if (Array.isArray(cookies)) {
+    return cookies.map((item) => {
+      if (typeof item === 'string') return item.split(';')[0];
+      if (Array.isArray(item)) {
+        return String(item[1]).startsWith(`${item[0]}=`) ? item[1] : `${item[0]}=${item[1]}`;
+      }
+      return `${item.name}=${item.value}`;
+    }).join('; ');
+  }
+  return Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join('; ');
+}
+
+function loadScnetSession() {
+  const cfgFile = path.join(APPDATA, 'scnet-client', 'config.json');
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  } catch {
+    const err = new Error('未找到 SCNet 登录态，请打开计算服务客户端登录一次');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+  const session = cfg.desktopActiveSession || {};
+  const encrypted = session.encrypted || '';
+  if (!encrypted.startsWith('local:')) {
+    const err = new Error('SCNet 登录态为空，请打开计算服务客户端登录一次');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+  const userData = path.join(APPDATA, 'scnet-client');
+  const baseUrl = session.baseUrl || 'https://www.scnet.cn';
+  const key = crypto.createHash('sha256')
+    .update(JSON.stringify(['desktop-account/local-v1', userData, baseUrl, session.userId]))
+    .digest();
+  let plain;
+  try {
+    const raw = Buffer.from(encrypted.slice('local:'.length), 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    plain = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+  } catch {
+    const err = new Error('SCNet 登录态解密失败，请重新登录客户端');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+  const payload = JSON.parse(plain);
+  const token = payload.accessToken || payload.access_token;
+  if (!token) {
+    const err = new Error('SCNet 登录态缺少 accessToken，请重新登录客户端');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+  return {
+    baseUrl: baseUrl.replace(/\/+$/, ''),
+    token,
+    cookie: scnetCookieHeader(payload.cookies),
+  };
+}
+
+async function checkinScnet() {
+  const session = loadScnetSession();
+  const headers = {
+    'content-type': 'application/json',
+    source: 'Electron',
+    version: '4.4.1',
+    Token: session.token,
+    Cookie: session.cookie,
+  };
+  const listed = await httpJson(`${session.baseUrl}/acx/operation/market/activity/published/list`, {
+    method: 'POST',
+    headers,
+    body: {
+      activityName: '', activityType: 'clientActivity', createBy: '', endTime: '',
+      page: 1, size: 20, startTime: '', status: 'enable', timeType: 'activityTime',
+    },
+  });
+  if (listed.status === 401 || listed.status === 403) {
+    const err = new Error('SCNet 登录态已失效，请打开计算服务客户端重新登录');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+  const rows = listed.data && listed.data.data && listed.data.data.records;
+  if (!Array.isArray(rows)) {
+    throw new Error(`SCNet 活动列表响应异常：HTTP ${listed.status}`);
+  }
+  const activity = rows.find((item) => item && item.eligible
+    && (item.activityCode || item.marketActivityId || item.activityId || item.code || item.id)
+    && /Token|积分|每日/i.test(`${item.activityName || item.name || ''}`));
+  if (!activity) {
+    const err = new Error('SCNet 今日没有可领取的 Token 活动');
+    err.result = 'NO_ACTIVITY';
+    throw err;
+  }
+  const activityCode = activity.activityCode || activity.marketActivityId
+    || activity.activityId || activity.code || activity.id;
+  const statusRes = await httpJson(`${session.baseUrl}/acx/market/coupon/redeem-status`, {
+    method: 'POST',
+    headers,
+    body: { activityCode, activityCodeList: [activityCode] },
+  });
+  const statusRows = (statusRes.data && statusRes.data.data && statusRes.data.data.activityStatusList) || [];
+  const statusRow = Array.isArray(statusRows)
+    ? statusRows.find((item) => item
+      && String(item.activityCode || item.marketActivityId || '') === String(activityCode))
+    : null;
+  if (statusRow && Number(statusRow.status) === 20) {
+    return '今日已领取 3000 万 Tokens';
+  }
+  const claimed = await httpJson(`${session.baseUrl}/acx/market/coupon/claim-and-redeem`, {
+    method: 'POST',
+    headers,
+    body: { activityCode },
+  });
+  if (claimed.status === 401 || claimed.status === 403) {
+    const err = new Error('SCNet 登录态已失效，请打开计算服务客户端重新登录');
+    err.result = 'AUTH_REJECTED';
+    throw err;
+  }
+  if (claimed.status !== 200 || !claimed.data || typeof claimed.data !== 'object') {
+    throw new Error(`SCNet 领取响应异常：HTTP ${claimed.status}`);
+  }
+  if (claimed.data.code !== 0) {
+    throw new Error(`SCNet 领取失败：code=${claimed.data.code}，${claimed.data.message || claimed.data.msg || ''}`);
+  }
+  return '签到成功，领取 3000 万 Tokens';
+}
+
 // ---------------- 签到编排 ----------------
 const TASKS = [
   ['杜搭子(DuMate)', checkinDumate],
   ['WorkBuddy', checkinWorkbuddy],
   ['Trae Work CN', checkinTrae],
+  ['AutoClaw', checkinAutoClaw],
+  ['商汤小浣熊(Raccoon)', checkinRaccoon],
+  ['SCNet 计算服务', checkinScnet],
 ];
 
 function parseOnly() {

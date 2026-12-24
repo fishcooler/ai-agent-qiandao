@@ -64,6 +64,15 @@ TOOL_INFO = {
     "teleagent": {"label": "电信 TeleAgent", "reward": "每日 100 积分",
                   "short_reward": "100 积分/天", "daily_points": 100,
                   "aliases": ("teleagent",), "requires_install": True},
+    "raccoon": {"label": "商汤小浣熊", "reward": "每日 300 积分",
+                "short_reward": "300 积分/天", "daily_points": 300,
+                "aliases": ("raccoon", "小浣熊", "商汤小浣熊"), "requires_install": True},
+    "scnet": {"label": "SCNet 计算服务", "reward": "每日 3000 万 Tokens",
+              "short_reward": "3000 万 Tokens/天", "daily_points": 0,
+              "aliases": ("scnet", "超算互联网", "计算服务"), "requires_install": True},
+    "autoclaw": {"label": "AutoClaw", "reward": "启动客户端自动签到，奖励以客户端为准",
+                 "short_reward": "客户端自动签到", "daily_points": 0,
+                 "aliases": ("autoclaw", "auto claw"), "requires_install": True},
 }
 
 # 仅用于判断“是否发现登录数据”，不读取文件内容，更不能视为登录态有效。
@@ -83,6 +92,9 @@ AUTH_HINTS = {
     "doubao": (r"%LOCALAPPDATA%\Doubao\User Data\Default\Network\Cookies",),
     "officeace": (r"%USERPROFILE%\.office-claw\secure-config-nodejs",),
     "teleagent": (r"%USERPROFILE%\.local\share\TeleAgent\users\*\app-auth\token.json",),
+    "raccoon": (r"%USERPROFILE%\.office-raccoon\agent\config\auth.json",),
+    "scnet": (r"%APPDATA%\scnet-client\config.json",),
+    "autoclaw": (r"%APPDATA%\AutoClaw-official\accounts\*\account-profile.json",),
 }
 
 EXTRA_EXES = {
@@ -94,6 +106,12 @@ EXTRA_EXES = {
     "doubao": (r"%ProgramFiles%\Doubao\Application\Doubao.exe",),
     "officeace": (r"%ProgramFiles%\OfficeAce\OfficeAce.exe",),
     "teleagent": (r"%LOCALAPPDATA%\Programs\TeleAgent\TeleAgent.exe",),
+    "raccoon": (
+        r"%ProgramFiles%\@raccoonoffice-desktop\商汤小浣熊.exe",
+        r"%LOCALAPPDATA%\Programs\@raccoonoffice-desktop\商汤小浣熊.exe",
+    ),
+    "scnet": (r"%ProgramFiles%\scnet-client\计算服务.exe",),
+    "autoclaw": (r"%LOCALAPPDATA%\Programs\AutoClaw2\AutoClaw2.exe",),
 }
 
 GOOD_RESULTS = set(checkin.GOOD_RESULTS)
@@ -239,6 +257,9 @@ class CheckinEngine:
             "codearts": ("codearts-agent.exe",), "loomy": ("Loomy.exe",),
             "doubao": ("Doubao.exe",), "officeace": ("OfficeAce.exe",),
             "teleagent": ("TeleAgent.exe",),
+            "raccoon": ("商汤小浣熊.exe",),
+            "scnet": ("计算服务.exe",),
+            "autoclaw": ("AutoClaw2.exe",),
         }[name]
         uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
         seen = set()
