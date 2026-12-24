@@ -323,6 +323,53 @@ function resolveDumateVersion() {
   return '';
 }
 
+// 真客户端用 device_id.json 里的设备 ID 同时签发 X-Dumate-Device-Id 头和
+// riskContext.c；只带版本号、不带设备指纹时，领取接口会判为非法客户端（410105）。
+function resolveDumateDeviceId() {
+  if (process.env.DUMATE_DEVICE_ID) return process.env.DUMATE_DEVICE_ID;
+  try {
+    const p = path.join(APPDATA, 'qianfan-desktop-app', 'qianfan_desk_xdg', 'data', 'sts', 'device_id.json');
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (raw && raw.device_id) return String(raw.device_id);
+  } catch { /* 无设备文件时只能退化为旧请求 */ }
+  return '';
+}
+
+// app.asar 的 Cq() 并不直接使用 device_id.json 的原始值：
+// 它只取 "1|windows.<64位hex>" 里的 64 位设备指纹放进 riskContext.c；
+// 原始值只用于 X-Dumate-Device-Id 请求头。两者不能混用。
+function resolveDumateDeviceFingerprint(deviceId) {
+  const match = String(deviceId || '').match(/^\d+\|(?:darwin|windows|linux)\.([a-f0-9]{64})$/i);
+  return match ? match[1] : '';
+}
+
+function cookieValue(cookie, names) {
+  for (const part of String(cookie || '').split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0 && names.includes(part.slice(0, idx).trim())) {
+      return part.slice(idx + 1).trim();
+    }
+  }
+  return '';
+}
+
+function buildDumateRiskContext(cookie, version) {
+  const deviceId = resolveDumateDeviceId();
+  const fingerprint = resolveDumateDeviceFingerprint(deviceId);
+  if (!fingerprint) return null;
+  const baiduid = cookieValue(cookie, ['BAIDUID', 'BAIDUID_BFESS']);
+  const risk = {
+    app: 'universe',
+    js_env: 'h5',
+    c: fingerprint,
+    ua: process.env.DUMATE_UA
+      || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+  };
+  if (version) risk.ver = version;
+  if (baiduid) risk.baiduid = baiduid;
+  return risk;
+}
+
 async function checkinDumate() {
   const cookies = dumateDecryptCookies();
   const { cookie, csrftoken } = dumateBuildCookieHeader(cookies, 'console.bce.baidu.com');
@@ -330,14 +377,20 @@ async function checkinDumate() {
 
   const base = 'https://console.bce.baidu.com';
   const dumateVersion = resolveDumateVersion();
+  const deviceId = resolveDumateDeviceId();
+  const riskContext = buildDumateRiskContext(cookie, dumateVersion);
   const headers = {
     'Content-Type': 'application/json',
+    Accept: 'application/json, text/plain, */*',
     'X-Requested-With': 'XMLHttpRequest',
     Origin: base,
     Referer: base + '/',
     Cookie: cookie,
     'X-Dumate-Client-Type': 'desktop',
+    'X-Dumate-Prd-Source': 'personal',
     ...(dumateVersion ? { 'dumate-version': dumateVersion } : {}),
+    ...(deviceId ? { 'X-Dumate-Device-Id': deviceId } : {}),
+    ...(process.env.DUMATE_CHANNEL ? { 'X-Dumate-Channel': process.env.DUMATE_CHANNEL } : {}),
     ...(csrftoken ? { csrftoken } : {}),
   };
 
@@ -346,7 +399,9 @@ async function checkinDumate() {
     if (info.status === 302 || info.status === 401 || info.data?.code === 401) {
       throw new Error('杜搭子登录态已失效，请打开杜搭子客户端重新登录');
     }
-    throw new Error(`查询签到状态失败: HTTP ${info.status}, code=${info.data?.code}, msg=${info.data?.message}`);
+    const err = new Error(`查询签到状态失败: HTTP ${info.status}, code=${info.data?.code}, msg=${info.data?.message}`);
+    if (info.data?.code === 410105) err.result = 'UPGRADE_REQUIRED';
+    throw err;
   }
   const bonus = info.data.result || {};
   if (bonus.hasIssued) {
@@ -354,7 +409,12 @@ async function checkinDumate() {
   }
   if (DRY_RUN) return '尚未签到（dry-run，跳过领取）';
 
-  const claim = await httpJson(`${base}/api/dumate/points/loginBonus`, { method: 'POST', headers, body: {} });
+  const claim = await httpJson(`${base}/api/dumate/points/loginBonus`, {
+    method: 'POST',
+    headers,
+    // 与 app.asar 的 claimLoginBonus() 对齐：body 只放 riskContext
+    body: riskContext ? { riskContext } : {},
+  });
   const data = claim.data ?? {};
   // 兼容不同返回结构：有些接口用 code=0 / errno=0，有些直接返回 result/points
   const ok =
@@ -368,7 +428,11 @@ async function checkinDumate() {
   }
   const rawMsg = data.message ?? data.msg ?? data.error ?? data;
   const msg = typeof rawMsg === 'string' ? rawMsg : JSON.stringify(rawMsg);
-  throw new Error(`签到失败: HTTP ${claim.status}, code=${data.code}, errno=${data.errno}, msg=${msg}`);
+  const err = new Error(`签到失败: HTTP ${claim.status}, code=${data.code}, errno=${data.errno}, msg=${msg}`);
+  if (data.code === 410105) err.result = 'UPGRADE_REQUIRED';
+  else if (data.code === 710010702) err.result = 'RISK_BLOCKED';
+  else if (data.code === 410207) err.result = 'ACCOUNT_RESTRICTED';
+  throw err;
 }
 
 // ---------------- Trae Work CN ----------------
@@ -746,7 +810,12 @@ async function runTaskWithRetry(name, fn) {
       await sleep(retryDelaysSec[attempt] * 1000);
     }
   }
-  return { name, ok: false, msg: lastErr ? (lastErr.message || String(lastErr)) : '未知错误' };
+  return {
+    name,
+    ok: false,
+    result: lastErr && lastErr.result ? lastErr.result : 'ERROR',
+    msg: lastErr ? (lastErr.message || String(lastErr)) : '未知错误',
+  };
 }
 
 // 执行一轮签到，返回结果数组
@@ -789,10 +858,18 @@ function summarize(results) {
   // [local patch] 给上层 checkin.py 一行 JSON；用 fs.writeSync(1) 避免随后的 process.exit 截断管道
   if (ONCE) {
     try {
+      // 单个平台的「需升级/风控」是警告而不是运行故障；只有真正 ERROR 才传 ERROR 给上层。
+      const failed = results.filter((r) => !r.ok);
+      const warningResults = new Set(['UPGRADE_REQUIRED', 'RISK_BLOCKED', 'ACCOUNT_RESTRICTED']);
+      const hardFailed = failed.filter((r) => !warningResults.has(r.result));
+      const topResult = failed.length === 0
+        ? (DRY_RUN ? 'DRY_RUN' : 'OK')
+        : (failed.length === 1 && failed[0].result ? failed[0].result
+          : (hardFailed.length === 0 ? failed[0].result : 'ERROR'));
       fs.writeSync(1, JSON.stringify({
-        result: successCount === results.length ? (DRY_RUN ? 'DRY_RUN' : 'OK') : 'ERROR',
+        result: topResult,
         report: results.map((r) => `${r.name}: ${r.msg}`).join('；'),
-        needs_attention: successCount !== results.length,
+        needs_attention: hardFailed.length > 0,
       }) + '\n');
     } catch { /* stdout 不可用不影响签到本身 */ }
   }
@@ -829,7 +906,9 @@ async function daemonLoop() {
 async function onceRound() {
   const results = await runRound();
   summarize(results);
-  if (results.length > 0 && results.every((r) => !r.ok)) return 1; // 全部失败
+  // 升级/风控是平台侧警告，不是本地运行故障，不应让计划任务报红。
+  const hardFailure = results.some((r) => !r.ok && !['UPGRADE_REQUIRED', 'RISK_BLOCKED', 'ACCOUNT_RESTRICTED'].includes(r.result));
+  if (hardFailure) return 1;
   return 0;
 }
 

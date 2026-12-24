@@ -29,7 +29,7 @@
         "CHECKIN_BASE_DIR": "logs/daily-auto-checkin"
       },
       "timeout": 300,
-      "note": "百度搭子 DuMate：每日 500 积分；读 %APPDATA%\\qianfan-desktop-app 加密 Cookie",
+      "note": "百度搭子 DuMate：每日 500 积分；读 %APPDATA%\\qianfan-desktop-app 加密 Cookie，设备头/riskContext 取自 device_id.json；服务端要求活动期内最新客户端，410105 时需升级",
       "wake": true
     },
     "trae": {
@@ -46,7 +46,7 @@
         "TRAE_ALLOW_REFRESH": "0"
       },
       "timeout": 300,
-      "note": "字节 Trae CN：每日 200 积分；读 %APPDATA%\\Trae CN\\User\\globalStorage\\storage.json（续期默认关闭，只读）",
+      "note": "字节 Trae CN：会员每日 150 积分、非会员 50 积分；读 %APPDATA%\\Trae CN\\User\\globalStorage\\storage.json（续期默认关闭，只读）",
       "wake": true
     },
     "codearts": {
@@ -58,7 +58,7 @@
         "auto"
       ],
       "timeout": 300,
-      "note": "华为云码道 CodeArts Agent：每日签到 100~200 积分；读 %APPDATA%\\codearts-agent 的 safeStorage 会话，AK/SK 签名调用 /v1/ops/*",
+      "note": "华为云码道 CodeArts Agent：非会员每日 50 积分；读 %APPDATA%\\codearts-agent 的 safeStorage 会话，AK/SK 签名调用 /v1/ops/*；claim 成功即算成功，confirm 失败不推翻",
       "wake": true
     },
     "loomy": {
@@ -82,7 +82,7 @@
         "auto"
       ],
       "timeout": 300,
-      "note": "豆包桌面：每日 400 积分；读 %LOCALAPPDATA%/Doubao/User Data 的 Chromium cookie（DPAPI+AES-GCM 内存解密），调官方 campaign 接口",
+      "note": "豆包桌面：每日 200 积分；读 %LOCALAPPDATA%/Doubao/User Data 的 Chromium cookie（DPAPI+AES-GCM 内存解密），调官方 campaign 接口",
       "wake": true
     },
     "officeace": {
@@ -106,7 +106,7 @@
         "auto"
       ],
       "timeout": 300,
-      "note": "电信 TeleAgent（TeleAI 星辰）：每日登录 100 积分；读 %USERPROFILE%\\.local\\share\\TeleAgent 的 users\\*\\app-auth\\token.json（safeStorage v10+AES-256-GCM），x-token 调 /superCowork/sapi/user/portal/companyStore/checkTask?type=daily_login；token 7 天滚动，过期唤醒客户端",
+      "note": "电信 TeleAgent（TeleAI 星辰）：每日登录 100 积分；必须检测到 TeleAgent.exe 才启用，卸载后即使 token 残留也不计入；读 %USERPROFILE%\\.local\\share\\TeleAgent 的 users\\*\\app-auth\\token.json（safeStorage v10+AES-256-GCM），x-token 调 /superCowork/sapi/user/portal/companyStore/checkTask?type=daily_login",
       "wake": true
     },
     "atomcode": {

@@ -42,10 +42,11 @@ import pystray
 
 from engine import APP_NAME, DATA_DIR, LOG_DIR, ROOT, STATE_FILE, TOOL_INFO, CheckinEngine, result_text
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 GOOD = {"CLAIMED", "OK", "ALREADY", "DRY_RUN"}
 PENDING = {"AUTH_REJECTED", "AUTH_ERROR", "NO_AUTH"}
-SKIPPED = {"INACTIVE", "NO_ACTIVITY", "SKIPPED", "RISK_BLOCKED"}
+SKIPPED = {"INACTIVE", "NO_ACTIVITY", "SKIPPED", "RISK_BLOCKED",
+           "UPGRADE_REQUIRED", "ACCOUNT_RESTRICTED"}
 _ICON_CACHE: dict[str, tuple[int, str]] = {}
 _ICON_LOCK = threading.Lock()
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -66,9 +67,9 @@ def _public_result(row: dict) -> str:
     return result
 
 
-def _completed_days() -> set[str]:
-    """从真实日志恢复签到完成日，不持久化展示用的虚假统计。"""
-    days: set[str] = set()
+def _completed_days() -> dict[str, str]:
+    """从真实日志恢复每天的签到状态：full=全部完成，partial=运行过但未全部成功。"""
+    days: dict[str, str] = {}
     if not LOG_DIR.exists():
         return days
     for path in LOG_DIR.glob("checkin-*.log"):
@@ -79,12 +80,19 @@ def _completed_days() -> set[str]:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        summaries = re.findall(r"结束：(\d+) 正常 / (\d+) 待登录 / (\d+) 跳过 / (\d+) 失败", text)
+        summaries = [tuple(map(int, item)) for item in re.findall(
+            r"结束：(\d+) 正常 / (\d+) 待登录 / (\d+) 跳过 / (\d+) 失败", text)]
         if not summaries:
             continue
-        ok, pending, _skipped, failed = map(int, summaries[-1])
-        if ok > 0 and pending == 0 and failed == 0:
-            days.add(datetime.strptime(match.group(1), "%Y%m%d").strftime("%Y-%m-%d"))
+        # 一天可能补跑多次（例如 12/23 早上 7 成功、晚上单独重试豆包失败）。
+        # 不能只看最后一次，否则早上真实成功会被晚上的单平台重试覆盖。
+        full = any(ok >= 5 and pending == 0 and failed == 0 and skipped == 0
+                   for ok, pending, skipped, failed in summaries)
+        ran = any(ok > 0 for ok, _pending, _skipped, _failed in summaries)
+        if full:
+            days[datetime.strptime(match.group(1), "%Y%m%d").strftime("%Y-%m-%d")] = "full"
+        elif ran:
+            days[datetime.strptime(match.group(1), "%Y%m%d").strftime("%Y-%m-%d")] = "partial"
     return days
 
 
@@ -127,6 +135,32 @@ def _weekly_rate() -> float:
             totals[0] += good
             totals[1] += total
     return round(totals[0] * 100 / totals[1], 1) if totals[1] else 0.0
+
+
+def _report_points(report: str, fallback: int) -> int:
+    """从适配器报告里取本次实际到账积分；取不到才用工具配置的每日上限。"""
+    text = str(report or "")
+    patterns = (
+        # 先取主签到奖励，避免把“领旅行礼物 +6 积分”之类的附带奖励当成日签到积分。
+        r"成功领取\s*(\d+(?:\.\d+)?)\s*积分",
+        r"签到成功[，,：:\s]*积分\s*[+＋]\s*(\d+(?:\.\d+)?)",
+        r"每日签到成功\s*[+＋]\s*(\d+(?:\.\d+)?)\s*积分",
+        r"每日签到有礼\s*[+＋]\s*(\d+(?:\.\d+)?)",
+        r"今日奖励\s*(\d+(?:\.\d+)?)\s*积分",
+        r"已领取[（(]?\s*(\d+(?:\.\d+)?)\s*积分",
+        r"领取\s*(\d+(?:\.\d+)?)\s*积分",
+        r"每日可领\s*(\d+(?:\.\d+)?)\s*积分",
+        r"奖励\s*(\d+(?:\.\d+)?)\s*积分",
+        r"积分\s*[+＋]\s*(\d+(?:\.\d+)?)",
+        r"\+\s*(\d+(?:\.\d+)?)\s*积分",
+        r"(\d+(?:\.\d+)?)\s*积分",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, text)
+        if match:
+            value = float(match.group(1))
+            return int(value) if value.is_integer() else value
+    return int(fallback or 0)
 
 
 def _desktop_icon(exe: str) -> str:
@@ -338,40 +372,48 @@ class CheckinApp:
 
     def dashboard(self) -> dict:
         tools = []
-        good = pending = failed = skipped = 0
         for name, info in TOOL_INFO.items():
             row = dict(self.engine.tools.get(name) or {})
             last = dict(row.get("last") or {})
-            result = _public_result(row)
-            if result in GOOD:
-                good += 1
-            elif result in PENDING:
-                pending += 1
-            elif result in SKIPPED:
-                skipped += 1
-            elif result:
-                failed += 1
-            display = result_text(result) if result else (
-                "待签到" if row.get("available") else ("扫描中" if self.scanning else "未发现"))
+            available = bool(row.get("available"))
+            enabled = bool(self.engine.settings.get("tools", {}).get(name, True))
+            result = _public_result(row) if available else ""
+            if not available:
+                display = "扫描中" if self.scanning else (
+                    "未安装" if not row.get("installed") else "未就绪")
+            else:
+                display = result_text(result) if result else "待签到"
+            points = (_report_points(last.get("report"), info.get("daily_points", 0))
+                      if result in GOOD else 0)
             tools.append({
                 "name": name, "label": info["label"], "reward": info["reward"],
+                "short_reward": info.get("short_reward", info["reward"]),
+                "daily_points": info.get("daily_points", 0),
                 "installed": bool(row.get("installed")), "auth_found": bool(row.get("auth_found")),
-                "available": bool(row.get("available")), "has_exe": bool(row.get("exe")),
+                "available": available, "has_exe": bool(row.get("exe")),
                 "icon": _desktop_icon(str(row.get("exe") or "")),
                 "result": result, "display": display,
+                "points": points,
                 "report": str(last.get("report") or ""), "at": str(last.get("at") or ""),
-                "enabled": bool(self.engine.settings.get("tools", {}).get(name, True)),
+                "enabled": enabled, "active": enabled and available,
             })
-        total = sum(tool["enabled"] for tool in tools)
+        active = [tool for tool in tools if tool["active"]]
+        good = sum(tool["result"] in GOOD for tool in active)
+        pending = sum(tool["result"] in PENDING for tool in active)
+        skipped = sum(tool["result"] in SKIPPED for tool in active)
+        failed = sum(bool(tool["result"]) and tool["result"] not in GOOD
+                     and tool["result"] not in PENDING and tool["result"] not in SKIPPED
+                     for tool in active)
+        total = len(active)
+        unavailable = sum(tool["enabled"] and not tool["available"] for tool in tools)
         days = _completed_days()
-        if good and good == total:
-            days.add(datetime.now().strftime("%Y-%m-%d"))
-        streak, longest = _streaks(days)
-        reward = 0
-        for tool in tools:
-            if tool["result"] in GOOD:
-                match = re.search(r"每日\s*(\d+)\s*积分", tool["reward"])
-                reward += int(match.group(1)) if match else 0
+        today = datetime.now().strftime("%Y-%m-%d")
+        if good and good == total and pending == failed == skipped == 0:
+            days[today] = "full"
+        elif good and days.get(today) != "full":
+            days[today] = "partial"
+        streak, longest = _streaks(set(days))
+        reward = sum(tool["points"] for tool in active if tool["result"] in GOOD)
         now = datetime.now()
         next_time = self.engine.settings.get("time", "10:00") if self.engine.settings.get("auto_enabled") else "--:--"
         recent = self.recent_logs(8)
@@ -381,7 +423,8 @@ class CheckinApp:
             "greeting": "早上好" if now.hour < 12 else ("下午好" if now.hour < 18 else "晚上好"),
             "tools": tools, "running": self.engine.is_running, "scanning": self.scanning,
             "good": good, "pending": pending, "failed": failed, "skipped": skipped,
-            "total": total, "percent": round(good * 100 / total) if total else 0,
+            "total": total, "unavailable": unavailable,
+            "percent": round(good * 100 / total) if total else 0,
             "streak": streak, "longest": longest, "weekly_rate": _weekly_rate(),
             "reward": reward, "next_time": next_time,
             "settings": {
@@ -391,7 +434,7 @@ class CheckinApp:
                 "retry": bool(self.engine.settings.get("retry")),
                 "retry_minutes": int(self.engine.settings.get("retry_minutes", 40)),
             },
-            "days": sorted(days), "recent": recent,
+            "day_status": days, "days": sorted(days), "recent": recent,
             "log_dir": str(LOG_DIR), "data_dir": str(DATA_DIR),
         }
 

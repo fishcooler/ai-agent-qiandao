@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta
@@ -48,7 +49,7 @@ class UiTests(unittest.TestCase):
             for name, info in TOOL_INFO.items()
         }
         original_days, original_rate = desktop._completed_days, desktop._weekly_rate
-        desktop._completed_days = lambda: set()
+        desktop._completed_days = lambda: {}
         desktop._weekly_rate = lambda: 100.0
         try:
             data = self.window.dashboard()
@@ -59,7 +60,7 @@ class UiTests(unittest.TestCase):
         self.assertEqual(data["pending"], 0)
         self.assertEqual(data["failed"], 0)
         self.assertEqual(data["percent"], 100)
-        self.assertEqual(data["reward"], 5750)
+        self.assertEqual(data["reward"], 6150)
         self.assertEqual(data["settings"]["time"], "10:00")
         self.assertNotIn("token", str(data).lower())
         html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
@@ -74,6 +75,51 @@ class UiTests(unittest.TestCase):
         streak, longest = desktop._streaks(days)
         self.assertEqual(streak, 3)
         self.assertEqual(longest, 3)
+
+    def test_completed_days_keeps_partial_when_later_manual_retry_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "checkin-20261222.log").write_text(
+                "[x] 结束：8 正常 / 0 待登录 / 0 跳过 / 0 失败\n", encoding="utf-8")
+            (root / "checkin-20261223.log").write_text(
+                "[x] 结束：7 正常 / 0 待登录 / 0 跳过 / 1 失败\n"
+                "[x] 结束：0 正常 / 0 待登录 / 0 跳过 / 1 失败\n", encoding="utf-8")
+            (root / "checkin-20261224.log").write_text(
+                "[x] 结束：5 正常 / 0 待登录 / 0 跳过 / 2 失败\n", encoding="utf-8")
+            original = desktop.LOG_DIR
+            desktop.LOG_DIR = root
+            try:
+                days = desktop._completed_days()
+            finally:
+                desktop.LOG_DIR = original
+        self.assertEqual(days["2026-12-22"], "full")
+        self.assertEqual(days["2026-12-23"], "partial")
+        self.assertEqual(days["2026-12-24"], "partial")
+
+    def test_uninstalled_tool_is_gray_and_not_counted(self):
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.window.engine.tools = {
+            name: {
+                "name": name, "label": info["label"], "reward": info["reward"],
+                "installed": name != "teleagent", "auth_found": True,
+                "available": name != "teleagent", "exe": "fake.exe",
+                "last": {"date": today, "result": "ALREADY", "report": "今日已签到", "at": "x"},
+            }
+            for name, info in TOOL_INFO.items()
+        }
+        original_days, original_rate = desktop._completed_days, desktop._weekly_rate
+        desktop._completed_days = lambda: {}
+        desktop._weekly_rate = lambda: 100.0
+        try:
+            data = self.window.dashboard()
+        finally:
+            desktop._completed_days, desktop._weekly_rate = original_days, original_rate
+        tele = next(tool for tool in data["tools"] if tool["name"] == "teleagent")
+        self.assertFalse(tele["available"])
+        self.assertEqual(tele["display"], "未安装")
+        self.assertEqual(data["total"], 7)
+        self.assertEqual(data["good"], 7)
+        self.assertEqual(data["unavailable"], 1)
 
     def test_desktop_icon_extracts_png_from_real_exe(self):
         icon = desktop._desktop_icon(sys.executable)
@@ -111,6 +157,14 @@ class UiTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertTrue(self.window.engine.scanned)
         self.assertFalse(self.window.scanning)
+
+    def test_report_points_prefers_primary_claim_over_incidental_bonus(self):
+        report = ("成功领取 100 积分（连续 61 天，累计 6100 积分）；"
+                  "领旅行礼物 +6 积分；派 Buddy 去演播厅")
+        self.assertEqual(desktop._report_points(report, 100), 100)
+        self.assertEqual(desktop._report_points("每日签到成功 +5000 积分", 5000), 5000)
+        self.assertEqual(desktop._report_points("签到成功，积分 +500", 500), 500)
+        self.assertEqual(desktop._report_points("今日奖励200积分", 200), 200)
 
 
 if __name__ == "__main__":

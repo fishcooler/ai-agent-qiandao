@@ -73,6 +73,20 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(tools["workbuddy"]["available"])
         self.assertFalse(tools["workbuddy"]["auth_found"])
         self.assertFalse(tools["loomy"]["available"])
+        self.assertFalse(tools["teleagent"]["available"])
+
+    def test_reward_limits_match_platform_products(self):
+        self.assertEqual(engine.TOOL_INFO["trae"]["daily_points"], 150)
+        self.assertIn("非会员", engine.TOOL_INFO["trae"]["reward"])
+        self.assertEqual(engine.TOOL_INFO["codearts"]["daily_points"], 50)
+        self.assertEqual(engine.TOOL_INFO["doubao"]["daily_points"], 200)
+        self.assertEqual(sum(item["daily_points"] for item in engine.TOOL_INFO.values()), 6150)
+
+    def test_explicit_unavailable_tool_is_not_run(self):
+        self.instance.tools = {"teleagent": {"available": False}}
+        with mock.patch.object(engine.checkin, "run_platform") as run:
+            self.instance.run_checkin(["teleagent"], "manual")
+        run.assert_not_called()
 
     def test_auto_schedule_and_single_retry(self):
         now = datetime.now().replace(hour=10, minute=0, second=0, microsecond=0)
@@ -147,6 +161,8 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.instance.state["tools"]["doubao"]["result"], "RISK_BLOCKED")
         self.assertEqual(self.instance.state["auto"]["retry_at"], 0)
         self.assertEqual(engine.result_text("RISK_BLOCKED"), "临时风控")
+        self.assertEqual(engine.result_text("UPGRADE_REQUIRED"), "需要升级客户端")
+        self.assertEqual(engine.result_text("ACCOUNT_RESTRICTED"), "账号异常")
 
 
 if __name__ == "__main__":

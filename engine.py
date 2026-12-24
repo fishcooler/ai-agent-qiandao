@@ -44,14 +44,26 @@ if NODE_EXE.exists():
 
 
 TOOL_INFO = {
-    "workbuddy": {"label": "腾讯 WorkBuddy", "reward": "每日 100 积分及成长奖励", "aliases": ("workbuddy",)},
-    "dumate": {"label": "百度搭子 DuMate", "reward": "每日 500 积分", "aliases": ("dumate", "百度搭子", "杜搭子")},
-    "trae": {"label": "字节 Trae CN", "reward": "每日签到积分", "aliases": ("trae cn",)},
-    "codearts": {"label": "华为 CodeArts Agent", "reward": "每日签到积分", "aliases": ("codearts agent", "码道")},
-    "loomy": {"label": "讯飞 Loomy", "reward": "每日 5000 积分", "aliases": ("loomy",)},
-    "doubao": {"label": "豆包桌面", "reward": "每日签到积分", "aliases": ("doubao", "豆包")},
-    "officeace": {"label": "华为 OfficeAce 果办", "reward": "每日 50 积分", "aliases": ("officeace", "果办")},
-    "teleagent": {"label": "电信 TeleAgent", "reward": "每日 100 积分", "aliases": ("teleagent",)},
+    "workbuddy": {"label": "腾讯 WorkBuddy", "reward": "每日 100 积分及成长奖励",
+                  "short_reward": "100 积分/天", "daily_points": 100, "aliases": ("workbuddy",)},
+    "dumate": {"label": "百度搭子 DuMate", "reward": "每日 500 积分",
+               "short_reward": "500 积分/天", "daily_points": 500,
+               "aliases": ("dumate", "百度搭子", "杜搭子")},
+    "trae": {"label": "字节 Trae CN", "reward": "会员 150 积分/天，非会员 50 积分/天",
+             "short_reward": "150 / 50 积分/天", "daily_points": 150,
+             "aliases": ("trae cn",)},
+    "codearts": {"label": "华为 CodeArts Agent", "reward": "非会员每日 50 积分",
+                 "short_reward": "50 积分/天", "daily_points": 50,
+                 "aliases": ("codearts agent", "码道")},
+    "loomy": {"label": "讯飞 Loomy", "reward": "每日 5000 积分",
+              "short_reward": "5000 积分/天", "daily_points": 5000, "aliases": ("loomy",)},
+    "doubao": {"label": "豆包桌面", "reward": "每日 200 积分",
+               "short_reward": "200 积分/天", "daily_points": 200, "aliases": ("doubao", "豆包")},
+    "officeace": {"label": "华为 OfficeAce 果办", "reward": "每日 50 积分",
+                  "short_reward": "50 积分/天", "daily_points": 50, "aliases": ("officeace", "果办")},
+    "teleagent": {"label": "电信 TeleAgent", "reward": "每日 100 积分",
+                  "short_reward": "100 积分/天", "daily_points": 100,
+                  "aliases": ("teleagent",), "requires_install": True},
 }
 
 # 仅用于判断“是否发现登录数据”，不读取文件内容，更不能视为登录态有效。
@@ -145,6 +157,10 @@ def result_text(result: str) -> str:
     if result in SKIPPED_RESULTS:
         if result == "RISK_BLOCKED":
             return "临时风控"
+        if result == "UPGRADE_REQUIRED":
+            return "需要升级客户端"
+        if result == "ACCOUNT_RESTRICTED":
+            return "账号异常"
         if result == "SKIPPED":
             return "暂时跳过"
         return "活动不可用"
@@ -279,14 +295,19 @@ class CheckinEngine:
                     # 让唤醒机制也使用本次实际扫描到的位置。
                     spec["exe"] = exe
                 auth_found = _any_existing(AUTH_HINTS.get(name, ()))
+                requires_install = bool(TOOL_INFO[name].get("requires_install"))
                 row = {
                     "name": name,
                     "label": TOOL_INFO[name]["label"],
                     "reward": TOOL_INFO[name]["reward"],
+                    "short_reward": TOOL_INFO[name].get("short_reward", TOOL_INFO[name]["reward"]),
+                    "daily_points": TOOL_INFO[name].get("daily_points", 0),
                     "exe": exe,
                     "installed": bool(exe),
                     "auth_found": auth_found,
-                    "available": bool(exe) or auth_found,
+                    # TeleAgent 卸载后 token 仍可能残留；只有可执行文件存在才算可用，避免幽灵签到项。
+                    "available": bool(exe) if requires_install else (bool(exe) or auth_found),
+                    "requires_install": requires_install,
                     "auto_enabled": self.settings["tools"].get(name, True),
                 }
                 previous = self.state["tools"].get(name) or {}
@@ -337,6 +358,13 @@ class CheckinEngine:
             if names is None:
                 names = [name for name in self.available_names()
                          if trigger == "manual" or self.settings["tools"].get(name, True)]
+            else:
+                requested = list(names)
+                names = [name for name in requested if self.tools.get(name, {}).get("available")]
+                if len(names) < len(requested):
+                    missing = [TOOL_INFO.get(name, {}).get("label", name)
+                               for name in requested if name not in names]
+                    self._emit("notice", "以下工具未安装或不可用，已跳过：%s" % "、".join(missing))
             names = [name for name in names
                      if name in self.config["platforms"] and self.config["platforms"][name].get("enabled")]
             if trigger in {"auto", "retry"}:
@@ -384,6 +412,8 @@ class CheckinEngine:
                 elif result in SKIPPED_RESULTS:
                     summary["skipped"] += 1
                     tag = ("  ← 平台临时风控，待官方恢复" if result == "RISK_BLOCKED"
+                           else "  ← 请升级客户端后再试" if result == "UPGRADE_REQUIRED"
+                           else "  ← 账号异常，请到官方客户端申诉" if result == "ACCOUNT_RESTRICTED"
                            else "  ← 活动不可用")
                 else:
                     summary["failed"] += 1

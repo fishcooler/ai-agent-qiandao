@@ -258,29 +258,45 @@ def run(action: str = "auto") -> tuple:
     item = daily[0]
     state = str(item.get("status") or "").upper()
     money = item.get("pendingTotalAmount") or item.get("benefitAmount") or "?"
+    # 关键：CLAIMED 表示「领取已成功、只差确认」。旧逻辑仍会执行 confirm，
+    # 而 confirm 一旦超时/报错就把已经到手的签到判成 ERROR（12/24 的实际问题）。
     if state in ("CONFIRMED", "CONSUMED"):
         return 0, {"result": "ALREADY", "report": "今日已签到（%s 积分）" % money,
+                   "needs_attention": False}
+    if state == "CLAIMED":
+        return 0, {"result": "ALREADY",
+                   "report": "今日已领取（%s 积分），等待服务端确认；按成功处理" % money,
                    "needs_attention": False}
     if action == "status":
         return 0, {"result": "OK", "report": "活动状态 %s，可领取额度 %s" % (state or "?", money),
                    "needs_attention": False}
 
     cid = _campaign_id(item)
-    if state == "ELIGIBLE" and item.get("claimable"):
-        key = "claim_%s_%d" % (cid, int(time.time() * 1000))
-        status, claim = signed_request("POST", "/v1/ops/claim", "",
-                                       {"campaignId": cid, "channel": "IDE", "idempotentKey": key}, sess)
-        if status != 200 or claim.get("code") not in (0, None):
-            return 1, {"result": "ERROR", "http": status,
-                       "report": "领取失败：code=%s" % claim.get("code"), "needs_attention": True}
-    status, conf = signed_request("POST", "/v1/ops/confirm", "", {"campaignId": cid}, sess)
-    if status != 200 or conf.get("code") not in (0, None):
+    if state != "ELIGIBLE" or not item.get("claimable"):
+        return 0, {"result": "SKIPPED",
+                   "report": "活动当前不可领取（状态 %s，额度 %s），不视为失败" % (state or "?", money),
+                   "needs_attention": False}
+
+    key = "claim_%s_%d" % (cid, int(time.time() * 1000))
+    status, claim = signed_request("POST", "/v1/ops/claim", "",
+                                   {"campaignId": cid, "channel": "IDE", "idempotentKey": key}, sess)
+    if status != 200 or claim.get("code") not in (0, None):
         return 1, {"result": "ERROR", "http": status,
-                   "report": "确认失败：code=%s" % conf.get("code"), "needs_attention": True}
-    return 0, {"result": "CLAIMED" if state == "ELIGIBLE" else "ALREADY",
-               "report": "签到成功，积分 +%s" % money if state == "ELIGIBLE"
-                         else "已补确认（%s 积分）" % money,
-               "needs_attention": False}
+                   "report": "领取失败：code=%s" % claim.get("code"), "needs_attention": True}
+
+    # 领取成功后，confirm 只是服务端流水确认，失败不应推翻已成功的领取。
+    confirm_error = ""
+    try:
+        cstatus, conf = signed_request("POST", "/v1/ops/confirm", "", {"campaignId": cid}, sess)
+        if cstatus != 200 or conf.get("code") not in (0, None):
+            confirm_error = "HTTP %s / code=%s" % (cstatus, conf.get("code"))
+    except Exception as exc:  # noqa: BLE001
+        confirm_error = "%s: %s" % (type(exc).__name__, exc)
+
+    report = "签到成功，积分 +%s" % money
+    if confirm_error:
+        report += "（确认暂未完成：%s；服务端会稍后处理）" % confirm_error
+    return 0, {"result": "CLAIMED", "report": report, "needs_attention": False}
 
 
 def main():

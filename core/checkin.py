@@ -153,7 +153,8 @@ PENDING_RESULTS = {"AUTH_REJECTED", "AUTH_ERROR", "NO_AUTH"}
 
 # 不是本地故障、不用唤醒、也不算失败：活动资格不适用（如 Qoder 免费体验版被排除），
 # 或被平台临时风控/暂缓（RISK_BLOCKED，例如豆包 710010702）——只能等官方恢复。
-SKIPPED_RESULTS = {"INACTIVE", "NO_ACTIVITY", "SKIPPED", "RISK_BLOCKED"}
+SKIPPED_RESULTS = {"INACTIVE", "NO_ACTIVITY", "SKIPPED", "RISK_BLOCKED",
+                   "UPGRADE_REQUIRED", "ACCOUNT_RESTRICTED"}
 
 # 这些结果说明「本机登录态」有问题，值得临时唤醒客户端让它自己续期后重试一次
 WAKE_TRIGGERS = {"AUTH_REJECTED", "AUTH_ERROR", "NO_AUTH"}
@@ -226,6 +227,8 @@ def main():
             ok += 1
         elif row["result"] in SKIPPED_RESULTS:
             tag = ("  ← 平台临时风控，待官方恢复" if row["result"] == "RISK_BLOCKED"
+                   else "  ← 请升级客户端后再试" if row["result"] == "UPGRADE_REQUIRED"
+                   else "  ← 账号异常，请到官方客户端申诉/等待恢复" if row["result"] == "ACCOUNT_RESTRICTED"
                    else "  ← 活动资格不适用，跳过")
             skipped += 1
         else:
